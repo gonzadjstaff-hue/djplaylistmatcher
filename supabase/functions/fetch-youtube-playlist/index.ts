@@ -158,11 +158,10 @@ function parseYouTubeTitle(title: string): YouTubeTrack {
     }
   }
 
-  // No separator found - keep the full string as BOTH artist and title
-  // This allows the matching algorithm to search flexibly
-  // The full text will be used for token-based matching
+  // No separator found - leave artist empty, full text as title
+  // The matching algorithm will use token-based search
   return {
-    artist: cleaned,
+    artist: '',
     title: cleaned,
   };
 }
