@@ -160,7 +160,7 @@ export function findBestMatch(
   let bestTitleScore = 0;
   let bestMatchedTokens = { artist: [] as string[], title: [] as string[] };
   
-  // Strategy 1: Direct artist + title matching using Fuse
+  // Strategy 1: Direct artist + title matching using Fuse (only if we have artist)
   if (normalized.artist) {
     const artistResults = library.artistFuse.search(normalized.artist, { limit: 10 });
     
@@ -230,19 +230,32 @@ export function findBestMatch(
     }
   }
   
-  // Strategy 3: Token-based matching (for complex DJ names)
-  if (normalized.tokens.length > 0 && bestScore < config.sureThreshold) {
+  // Strategy 3: Token-based matching - ALWAYS run when no artist (like YouTube without separator)
+  // or when we haven't found a good match yet
+  const shouldUseTokenMatching = !normalized.artist || bestScore < config.sureThreshold;
+  
+  if (normalized.tokens.length > 0 && shouldUseTokenMatching) {
     for (let i = 0; i < library.tracks.length; i++) {
       const track = library.tracks[i];
       const normTrack = library.normalizedTracks[i];
       
       const artistTokens = extractTokens(normTrack.artist);
       const titleTokens = extractTokens(normTrack.title);
+      const allTargetTokens = [...artistTokens, ...titleTokens];
       
+      // For entries without artist, check if query tokens match BOTH artist and title in library
       const artistOverlap = tokenOverlapScore(normalized.tokens, artistTokens);
       const titleOverlap = tokenOverlapScore(normalized.tokens, titleTokens);
       
-      const combinedScore = artistOverlap.score * config.artistWeight + titleOverlap.score * config.titleWeight;
+      // Special handling for no-separator entries (like "Feid Fuera" or "Duki Diganle")
+      // We need BOTH artist AND title tokens to match from the query
+      let combinedScore: number;
+      if (!normalized.artist && artistOverlap.matched.length > 0 && titleOverlap.matched.length > 0) {
+        // Both artist and title found in tokens - this is a strong match
+        combinedScore = (artistOverlap.score * config.artistWeight + titleOverlap.score * config.titleWeight) * 1.2;
+      } else {
+        combinedScore = artistOverlap.score * config.artistWeight + titleOverlap.score * config.titleWeight;
+      }
       
       if (combinedScore > bestScore) {
         bestScore = combinedScore;
