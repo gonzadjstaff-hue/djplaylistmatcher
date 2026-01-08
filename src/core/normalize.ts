@@ -121,8 +121,12 @@ export function normalizePlaylistEntry(raw: string): NormalizedTrack {
   let title = '';
   
   if (segments.length === 1) {
-    // No separator, treat whole thing as title
-    title = segments[0];
+    // No separator found - this is common for YouTube titles like "Feid Ferxxo"
+    // In this case, the whole string might contain both artist and title
+    // We'll use the full text for both fields to maximize matching opportunities
+    const fullText = segments[0];
+    artist = fullText;
+    title = fullText;
   } else if (segments.length === 2) {
     // Standard "Artist - Title" format
     artist = segments[0];

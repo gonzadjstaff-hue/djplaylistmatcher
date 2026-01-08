@@ -121,6 +121,7 @@ serve(async (req) => {
  * - "Artist - Song Title (Official Video)"
  * - "Song Title | Artist"
  * - "Artist: Song Title"
+ * - "Song Title" (no separator - will use full title for matching)
  */
 function parseYouTubeTitle(title: string): YouTubeTrack {
   // Remove common suffixes
@@ -137,6 +138,9 @@ function parseYouTubeTitle(title: string): YouTubeTrack {
     .replace(/\s*\[4K\]/gi, '')
     .replace(/\s*\(Video Oficial\)/gi, '')
     .replace(/\s*\[Video Oficial\]/gi, '')
+    .replace(/\s*\(Clip Officiel\)/gi, '')
+    .replace(/\s*\[Clip Officiel\]/gi, '')
+    .replace(/\s*#\w+/gi, '') // Remove hashtags
     .replace(/\s*ft\.?\s*/gi, ' feat. ')
     .replace(/\s*feat\.?\s*/gi, ' feat. ')
     .trim();
@@ -154,9 +158,11 @@ function parseYouTubeTitle(title: string): YouTubeTrack {
     }
   }
 
-  // If no separator found, return the whole thing as title
+  // No separator found - keep the full string as BOTH artist and title
+  // This allows the matching algorithm to search flexibly
+  // The full text will be used for token-based matching
   return {
-    artist: '',
+    artist: cleaned,
     title: cleaned,
   };
 }
