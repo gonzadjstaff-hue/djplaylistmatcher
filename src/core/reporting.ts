@@ -1,9 +1,26 @@
 // Export/reporting utilities - Pure TypeScript
 
-import type { MatchResult, AnalysisResult } from './types';
+import type { MatchResult, AnalysisResult, SingleMatch } from './types';
 
 /**
- * Generate M3U playlist content
+ * Get all selected matches from results
+ */
+export function getSelectedMatches(results: MatchResult[]): SingleMatch[] {
+  const selected: SingleMatch[] = [];
+  
+  for (const result of results) {
+    for (const match of result.matches) {
+      if (match.selected) {
+        selected.push(match);
+      }
+    }
+  }
+  
+  return selected;
+}
+
+/**
+ * Generate M3U playlist content from selected matches
  */
 export function generateM3U(
   results: MatchResult[],
@@ -15,17 +32,18 @@ export function generateM3U(
     lines.push('#EXTM3U');
   }
   
-  for (const result of results) {
-    if (!result.match?.path) continue;
+  const selectedMatches = getSelectedMatches(results);
+  
+  for (const match of selectedMatches) {
+    if (!match.track.path) continue;
     
     if (includeExtended) {
-      // #EXTINF:duration,Artist - Title
-      const artist = result.match.artist || 'Unknown';
-      const title = result.match.title || 'Unknown';
+      const artist = match.track.artist || 'Unknown';
+      const title = match.track.title || 'Unknown';
       lines.push(`#EXTINF:-1,${artist} - ${title}`);
     }
     
-    lines.push(result.match.path);
+    lines.push(match.track.path);
   }
   
   return lines.join('\n');
@@ -41,9 +59,10 @@ export function generateMissingCSV(results: MatchResult[]): string {
   
   for (const result of results) {
     const original = escapeCSV(result.query.original);
-    const matchArtist = escapeCSV(result.match?.artist || '');
-    const matchTitle = escapeCSV(result.match?.title || '');
-    const score = result.score;
+    const bestMatch = result.matches[0];
+    const matchArtist = escapeCSV(bestMatch?.track.artist || '');
+    const matchTitle = escapeCSV(bestMatch?.track.title || '');
+    const score = result.bestScore;
     
     lines.push(`${original},${matchArtist},${matchTitle},${score}%`);
   }
@@ -84,7 +103,8 @@ export function generateReport(analysis: AnalysisResult): string {
   if (analysis.probable.length > 0) {
     lines.push('=== Probable Matches (review recommended) ===');
     for (const result of analysis.probable) {
-      lines.push(`- "${result.query.original}" → "${result.match?.artist} - ${result.match?.title}" (${result.score}%)`);
+      const best = result.matches[0];
+      lines.push(`- "${result.query.original}" → "${best?.track.artist} - ${best?.track.title}" (${result.bestScore}%)`);
     }
   }
   

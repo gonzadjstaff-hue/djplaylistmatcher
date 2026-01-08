@@ -23,17 +23,23 @@ export interface NormalizedTrack {
   raw: string;
 }
 
-export interface MatchResult {
-  query: PlaylistEntry;
-  match: LibraryTrack | null;
+export interface SingleMatch {
+  track: LibraryTrack;
   score: number;
-  status: 'sure' | 'probable' | 'missing';
   artistScore: number;
   titleScore: number;
   matchedTokens: {
     artist: string[];
     title: string[];
   };
+  selected: boolean; // Whether this match is selected for export
+}
+
+export interface MatchResult {
+  query: PlaylistEntry;
+  matches: SingleMatch[]; // All matches above threshold, sorted by score
+  bestScore: number;
+  status: 'sure' | 'probable' | 'missing';
 }
 
 export interface MatchingConfig {
