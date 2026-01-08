@@ -104,6 +104,7 @@ export default function Index() {
             libraryCount={libraryCount}
             isLoading={isLoading}
             error={error}
+            progress={progress}
             onNext={handleLibraryNext}
             onBack={() => setCurrentStep(1)}
           />

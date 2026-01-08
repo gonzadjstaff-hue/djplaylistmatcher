@@ -20,6 +20,7 @@ interface LibraryUploadProps {
   libraryCount: number;
   isLoading: boolean;
   error: string | null;
+  progress?: number;
   onNext: () => void;
   onBack: () => void;
 }
@@ -29,6 +30,7 @@ export function LibraryUpload({
   libraryCount, 
   isLoading, 
   error,
+  progress = 0,
   onNext,
   onBack 
 }: LibraryUploadProps) {
@@ -99,13 +101,18 @@ export function LibraryUpload({
           />
           
           <div className="flex flex-col items-center gap-3">
-            {isLoading ? (
+          {isLoading ? (
               <>
                 <div className="animate-pulse">
                   <Upload className="h-10 w-10 text-primary" />
                 </div>
-                <p className="text-sm text-muted-foreground">Procesando...</p>
-                <Progress value={50} className="w-48" />
+                <p className="text-sm text-muted-foreground">
+                  {progress < 20 ? 'Parseando archivo...' : 
+                   progress < 80 ? 'Normalizando canciones...' : 
+                   'Indexando biblioteca...'}
+                </p>
+                <Progress value={progress} className="w-48" />
+                <p className="text-xs text-muted-foreground">{Math.round(progress)}%</p>
               </>
             ) : libraryCount > 0 ? (
               <>
