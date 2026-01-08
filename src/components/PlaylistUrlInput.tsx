@@ -1,9 +1,10 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
-import { Link2, Music, Loader2, AlertCircle, CheckCircle2 } from 'lucide-react';
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
+import { Link2, Music, Loader2, CheckCircle2, Settings, ChevronDown, ExternalLink } from 'lucide-react';
 import { supabase } from '@/integrations/supabase/client';
 import { toast } from 'sonner';
 
@@ -13,11 +14,55 @@ interface PlaylistUrlInputProps {
 
 type Platform = 'spotify' | 'youtube' | null;
 
+interface SpotifyCredentials {
+  clientId: string;
+  clientSecret: string;
+}
+
+const SPOTIFY_CREDS_KEY = 'spotify_credentials';
+
 export function PlaylistUrlInput({ onTracksLoaded }: PlaylistUrlInputProps) {
   const [url, setUrl] = useState('');
   const [isLoading, setIsLoading] = useState(false);
   const [detectedPlatform, setDetectedPlatform] = useState<Platform>(null);
   const [trackCount, setTrackCount] = useState<number | null>(null);
+  const [showSettings, setShowSettings] = useState(false);
+  const [spotifyCredentials, setSpotifyCredentials] = useState<SpotifyCredentials>({
+    clientId: '',
+    clientSecret: '',
+  });
+  const [hasSpotifyCredentials, setHasSpotifyCredentials] = useState(false);
+
+  useEffect(() => {
+    const saved = localStorage.getItem(SPOTIFY_CREDS_KEY);
+    if (saved) {
+      try {
+        const creds = JSON.parse(saved);
+        setSpotifyCredentials(creds);
+        setHasSpotifyCredentials(!!creds.clientId && !!creds.clientSecret);
+      } catch (e) {
+        console.error('Error loading Spotify credentials:', e);
+      }
+    }
+  }, []);
+
+  const saveSpotifyCredentials = () => {
+    if (!spotifyCredentials.clientId.trim() || !spotifyCredentials.clientSecret.trim()) {
+      toast.error('Ingresa Client ID y Client Secret');
+      return;
+    }
+    localStorage.setItem(SPOTIFY_CREDS_KEY, JSON.stringify(spotifyCredentials));
+    setHasSpotifyCredentials(true);
+    toast.success('Credenciales de Spotify guardadas');
+    setShowSettings(false);
+  };
+
+  const clearSpotifyCredentials = () => {
+    localStorage.removeItem(SPOTIFY_CREDS_KEY);
+    setSpotifyCredentials({ clientId: '', clientSecret: '' });
+    setHasSpotifyCredentials(false);
+    toast.success('Credenciales eliminadas');
+  };
 
   const detectPlatform = (input: string): Platform => {
     if (input.includes('spotify.com') || input.startsWith('spotify:')) {
@@ -47,6 +92,12 @@ export function PlaylistUrlInput({ onTracksLoaded }: PlaylistUrlInputProps) {
       return;
     }
 
+    if (platform === 'spotify' && !hasSpotifyCredentials) {
+      toast.error('Configura tus credenciales de Spotify primero');
+      setShowSettings(true);
+      return;
+    }
+
     setIsLoading(true);
     setTrackCount(null);
 
@@ -55,8 +106,12 @@ export function PlaylistUrlInput({ onTracksLoaded }: PlaylistUrlInputProps) {
         ? 'fetch-spotify-playlist' 
         : 'fetch-youtube-playlist';
 
+      const body = platform === 'spotify' 
+        ? { url, clientId: spotifyCredentials.clientId, clientSecret: spotifyCredentials.clientSecret }
+        : { url };
+
       const { data, error } = await supabase.functions.invoke(functionName, {
-        body: { url },
+        body,
       });
 
       if (error) {
@@ -72,7 +127,6 @@ export function PlaylistUrlInput({ onTracksLoaded }: PlaylistUrlInputProps) {
         throw new Error('No se encontraron canciones en la playlist');
       }
 
-      // Convert tracks to text format
       const textLines = data.tracks.map((track: { artist: string; title: string }) => {
         if (track.artist) {
           return `${track.artist} - ${track.title}`;
@@ -110,17 +164,82 @@ export function PlaylistUrlInput({ onTracksLoaded }: PlaylistUrlInputProps) {
   return (
     <Card className="glass-card">
       <CardHeader className="pb-3">
-        <div className="flex items-center gap-3">
-          <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-primary/10">
-            <Link2 className="h-5 w-5 text-primary" />
+        <div className="flex items-center justify-between">
+          <div className="flex items-center gap-3">
+            <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-primary/10">
+              <Link2 className="h-5 w-5 text-primary" />
+            </div>
+            <div>
+              <CardTitle className="text-lg">Importar desde URL</CardTitle>
+              <CardDescription>Pega un link de Spotify o YouTube</CardDescription>
+            </div>
           </div>
-          <div>
-            <CardTitle className="text-lg">Importar desde URL</CardTitle>
-            <CardDescription>Pega un link de Spotify o YouTube</CardDescription>
-          </div>
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={() => setShowSettings(!showSettings)}
+            className="gap-1"
+          >
+            <Settings className="h-4 w-4" />
+            <span className="hidden sm:inline">Config</span>
+          </Button>
         </div>
       </CardHeader>
       <CardContent className="space-y-3">
+        <Collapsible open={showSettings} onOpenChange={setShowSettings}>
+          <CollapsibleContent className="space-y-3 pb-4">
+            <div className="rounded-lg border bg-muted/30 p-4 space-y-3">
+              <div className="flex items-center justify-between">
+                <h4 className="text-sm font-medium flex items-center gap-2">
+                  🎵 Credenciales de Spotify
+                  {hasSpotifyCredentials && (
+                    <Badge variant="secondary" className="bg-green-500/10 text-green-600">
+                      <CheckCircle2 className="h-3 w-3 mr-1" />
+                      Configurado
+                    </Badge>
+                  )}
+                </h4>
+                <a
+                  href="https://developer.spotify.com/dashboard"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="text-xs text-muted-foreground hover:text-primary flex items-center gap-1"
+                >
+                  Crear app <ExternalLink className="h-3 w-3" />
+                </a>
+              </div>
+              <p className="text-xs text-muted-foreground">
+                Crea una app gratis en Spotify Developer para obtener tu Client ID y Secret.
+              </p>
+              <div className="grid gap-2 sm:grid-cols-2">
+                <Input
+                  placeholder="Client ID"
+                  value={spotifyCredentials.clientId}
+                  onChange={(e) => setSpotifyCredentials(prev => ({ ...prev, clientId: e.target.value }))}
+                  className="text-sm"
+                />
+                <Input
+                  placeholder="Client Secret"
+                  type="password"
+                  value={spotifyCredentials.clientSecret}
+                  onChange={(e) => setSpotifyCredentials(prev => ({ ...prev, clientSecret: e.target.value }))}
+                  className="text-sm"
+                />
+              </div>
+              <div className="flex gap-2">
+                <Button size="sm" onClick={saveSpotifyCredentials}>
+                  Guardar
+                </Button>
+                {hasSpotifyCredentials && (
+                  <Button size="sm" variant="outline" onClick={clearSpotifyCredentials}>
+                    Eliminar
+                  </Button>
+                )}
+              </div>
+            </div>
+          </CollapsibleContent>
+        </Collapsible>
+
         <div className="flex gap-2">
           <div className="relative flex-1">
             <Input
@@ -167,7 +286,12 @@ export function PlaylistUrlInput({ onTracksLoaded }: PlaylistUrlInputProps) {
 
         <div className="flex items-center gap-4 text-xs text-muted-foreground">
           <span className="flex items-center gap-1">
-            <span>🎵</span> Spotify (playlist pública)
+            <span>🎵</span> Spotify 
+            {hasSpotifyCredentials ? (
+              <Badge variant="outline" className="text-[10px] px-1 py-0">✓</Badge>
+            ) : (
+              <Badge variant="outline" className="text-[10px] px-1 py-0">requiere config</Badge>
+            )}
           </span>
           <span className="flex items-center gap-1">
             <span>▶️</span> YouTube / YouTube Music

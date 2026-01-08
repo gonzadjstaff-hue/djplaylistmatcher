@@ -16,7 +16,7 @@ serve(async (req) => {
   }
 
   try {
-    const { url } = await req.json();
+    const { url, clientId, clientSecret } = await req.json();
     
     if (!url) {
       return new Response(
@@ -25,10 +25,14 @@ serve(async (req) => {
       );
     }
 
+    if (!clientId || !clientSecret) {
+      return new Response(
+        JSON.stringify({ error: 'Spotify credentials are required. Please configure your Client ID and Secret.' }),
+        { status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+      );
+    }
+
     // Extract playlist ID from Spotify URL
-    // Formats: 
-    // https://open.spotify.com/playlist/37i9dQZF1DXcBWIGoYBM5M
-    // spotify:playlist:37i9dQZF1DXcBWIGoYBM5M
     const playlistIdMatch = url.match(/playlist[\/:]([a-zA-Z0-9]+)/);
     if (!playlistIdMatch) {
       return new Response(
@@ -39,17 +43,6 @@ serve(async (req) => {
 
     const playlistId = playlistIdMatch[1];
     console.log(`Fetching Spotify playlist: ${playlistId}`);
-
-    // Get Spotify credentials
-    const clientId = Deno.env.get('SPOTIFY_CLIENT_ID');
-    const clientSecret = Deno.env.get('SPOTIFY_CLIENT_SECRET');
-
-    if (!clientId || !clientSecret) {
-      return new Response(
-        JSON.stringify({ error: 'Spotify credentials not configured' }),
-        { status: 500, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
-      );
-    }
 
     // Get access token using Client Credentials flow
     const tokenResponse = await fetch('https://accounts.spotify.com/api/token', {
