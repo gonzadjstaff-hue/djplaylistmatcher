@@ -4,6 +4,7 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { ClipboardPaste, ListMusic, ArrowRight } from 'lucide-react';
+import { PlaylistUrlInput } from './PlaylistUrlInput';
 
 interface PlaylistInputProps {
   value: string;
@@ -28,6 +29,10 @@ export function PlaylistInput({ value, onChange, onNext }: PlaylistInputProps) {
     }
   };
 
+  const handleUrlTracksLoaded = (text: string, source: string) => {
+    onChange(text);
+  };
+
   const examplePlaylist = `Daddy Yankee - Gasolina
 Bad Bunny - Titi Me Pregunto
 Shakira feat. Bizarrap - BZRP Music Session 53
@@ -36,25 +41,28 @@ Karol G - Provenza
 Rauw Alejandro - Todo De Ti`;
 
   return (
-    <Card className="glass-card">
-      <CardHeader>
-        <div className="flex items-center justify-between">
-          <div className="flex items-center gap-3">
-            <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-primary/10">
-              <ListMusic className="h-5 w-5 text-primary" />
+    <div className="space-y-4">
+      <PlaylistUrlInput onTracksLoaded={handleUrlTracksLoaded} />
+      
+      <Card className="glass-card">
+        <CardHeader>
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-3">
+              <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-primary/10">
+                <ListMusic className="h-5 w-5 text-primary" />
+              </div>
+              <div>
+                <CardTitle className="text-xl">Playlist del Cliente</CardTitle>
+                <CardDescription>O pega la lista manualmente (una por línea)</CardDescription>
+              </div>
             </div>
-            <div>
-              <CardTitle className="text-xl">Playlist del Cliente</CardTitle>
-              <CardDescription>Pega la lista de canciones (una por línea)</CardDescription>
-            </div>
+            {lineCount > 0 && (
+              <Badge variant="secondary" className="text-base px-3 py-1">
+                {lineCount} canciones
+              </Badge>
+            )}
           </div>
-          {lineCount > 0 && (
-            <Badge variant="secondary" className="text-base px-3 py-1">
-              {lineCount} canciones
-            </Badge>
-          )}
-        </div>
-      </CardHeader>
+        </CardHeader>
       <CardContent className="space-y-4">
         <div className="relative">
           <Textarea
@@ -100,5 +108,6 @@ Shakira - BZRP Music Session 53"
         </div>
       </CardContent>
     </Card>
+    </div>
   );
 }
