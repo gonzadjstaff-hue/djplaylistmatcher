@@ -1,8 +1,8 @@
 // Intelligent matching algorithm for DJ tracks - Pure TypeScript
 
 import Fuse from 'fuse.js';
-import type { LibraryTrack, PlaylistEntry, MatchResult, MatchingConfig, AnalysisResult } from './types';
-import { normalizeLibraryTrack, extractTokens, removeAccents } from './normalize';
+import type { LibraryTrack, PlaylistEntry, MatchResult, MatchingConfig, AnalysisResult, SingleMatch } from './types';
+import { normalizeLibraryTrack, extractTokens } from './normalize';
 
 const DEFAULT_CONFIG: MatchingConfig = {
   sureThreshold: 85,
@@ -133,9 +133,9 @@ function tokenOverlapScore(queryTokens: string[], targetTokens: string[]): { sco
 }
 
 /**
- * Find best match for a single playlist entry
+ * Find ALL matches above the probable threshold for a single playlist entry
  */
-export function findBestMatch(
+export function findAllMatches(
   entry: PlaylistEntry,
   library: IndexedLibrary,
   config: MatchingConfig = DEFAULT_CONFIG
@@ -145,34 +145,43 @@ export function findBestMatch(
   if (!normalized || (!normalized.artist && !normalized.title && normalized.tokens.length === 0)) {
     return {
       query: entry,
-      match: null,
-      score: 0,
+      matches: [],
+      bestScore: 0,
       status: 'missing',
-      artistScore: 0,
-      titleScore: 0,
-      matchedTokens: { artist: [], title: [] },
     };
   }
   
-  let bestMatch: LibraryTrack | null = null;
-  let bestScore = 0;
-  let bestArtistScore = 0;
-  let bestTitleScore = 0;
-  let bestMatchedTokens = { artist: [] as string[], title: [] as string[] };
+  // Map to store unique matches by track index
+  const matchMap = new Map<number, {
+    score: number;
+    artistScore: number;
+    titleScore: number;
+    matchedTokens: { artist: string[]; title: string[] };
+  }>();
+  
+  const updateMatch = (
+    idx: number,
+    score: number,
+    artistScore: number,
+    titleScore: number,
+    matchedTokens: { artist: string[]; title: string[] }
+  ) => {
+    const existing = matchMap.get(idx);
+    if (!existing || score > existing.score) {
+      matchMap.set(idx, { score, artistScore, titleScore, matchedTokens });
+    }
+  };
   
   // Strategy 1: Direct artist + title matching using Fuse (only if we have artist)
   if (normalized.artist) {
-    const artistResults = library.artistFuse.search(normalized.artist, { limit: 10 });
+    const artistResults = library.artistFuse.search(normalized.artist, { limit: 20 });
     
     for (const result of artistResults) {
       const idx = result.item.index;
-      const track = library.tracks[idx];
       const normTrack = library.normalizedTracks[idx];
       
-      // Calculate artist score from Fuse result
       const artistScore = (1 - (result.score || 0)) * 100;
       
-      // Calculate title score
       let titleScore = 0;
       if (normalized.title) {
         titleScore = stringSimilarity(normalized.title, normTrack.title);
@@ -180,36 +189,29 @@ export function findBestMatch(
       
       const combinedScore = artistScore * config.artistWeight + titleScore * config.titleWeight;
       
-      if (combinedScore > bestScore) {
-        bestScore = combinedScore;
-        bestMatch = track;
-        bestArtistScore = artistScore;
-        bestTitleScore = titleScore;
-        bestMatchedTokens = { 
-          artist: [normTrack.artist], 
-          title: titleScore > 50 ? [normTrack.title] : [] 
-        };
+      if (combinedScore >= config.probableThreshold) {
+        updateMatch(idx, combinedScore, artistScore, titleScore, {
+          artist: [normTrack.artist],
+          title: titleScore > 50 ? [normTrack.title] : []
+        });
       }
     }
   }
   
-  // Strategy 2: Title-first matching (for cases where artist is missing or wrong)
+  // Strategy 2: Title-first matching
   if (normalized.title) {
-    const titleResults = library.titleFuse.search(normalized.title, { limit: 10 });
+    const titleResults = library.titleFuse.search(normalized.title, { limit: 20 });
     
     for (const result of titleResults) {
       const idx = result.item.index;
-      const track = library.tracks[idx];
       const normTrack = library.normalizedTracks[idx];
       
       const titleScore = (1 - (result.score || 0)) * 100;
       
-      // Check if any query token matches the artist
       let artistScore = 0;
       if (normalized.artist) {
         artistScore = stringSimilarity(normalized.artist, normTrack.artist);
       } else {
-        // Try to find artist in tokens
         const artistTokens = extractTokens(normTrack.artist);
         const overlap = tokenOverlapScore(normalized.tokens, artistTokens);
         artistScore = overlap.score;
@@ -217,60 +219,67 @@ export function findBestMatch(
       
       const combinedScore = artistScore * config.artistWeight + titleScore * config.titleWeight;
       
-      if (combinedScore > bestScore) {
-        bestScore = combinedScore;
-        bestMatch = track;
-        bestArtistScore = artistScore;
-        bestTitleScore = titleScore;
-        bestMatchedTokens = { 
-          artist: artistScore > 50 ? [normTrack.artist] : [], 
-          title: [normTrack.title] 
-        };
+      if (combinedScore >= config.probableThreshold) {
+        updateMatch(idx, combinedScore, artistScore, titleScore, {
+          artist: artistScore > 50 ? [normTrack.artist] : [],
+          title: [normTrack.title]
+        });
       }
     }
   }
   
-  // Strategy 3: Token-based matching - ALWAYS run when no artist (like YouTube without separator)
-  // or when we haven't found a good match yet
-  const shouldUseTokenMatching = !normalized.artist || bestScore < config.sureThreshold;
+  // Strategy 3: Token-based matching
+  const shouldUseTokenMatching = !normalized.artist || matchMap.size < 3;
   
   if (normalized.tokens.length > 0 && shouldUseTokenMatching) {
     for (let i = 0; i < library.tracks.length; i++) {
-      const track = library.tracks[i];
       const normTrack = library.normalizedTracks[i];
       
       const artistTokens = extractTokens(normTrack.artist);
       const titleTokens = extractTokens(normTrack.title);
-      const allTargetTokens = [...artistTokens, ...titleTokens];
       
-      // For entries without artist, check if query tokens match BOTH artist and title in library
       const artistOverlap = tokenOverlapScore(normalized.tokens, artistTokens);
       const titleOverlap = tokenOverlapScore(normalized.tokens, titleTokens);
       
-      // Special handling for no-separator entries (like "Feid Fuera" or "Duki Diganle")
-      // We need BOTH artist AND title tokens to match from the query
       let combinedScore: number;
       if (!normalized.artist && artistOverlap.matched.length > 0 && titleOverlap.matched.length > 0) {
-        // Both artist and title found in tokens - this is a strong match
         combinedScore = (artistOverlap.score * config.artistWeight + titleOverlap.score * config.titleWeight) * 1.2;
       } else {
         combinedScore = artistOverlap.score * config.artistWeight + titleOverlap.score * config.titleWeight;
       }
       
-      if (combinedScore > bestScore) {
-        bestScore = combinedScore;
-        bestMatch = track;
-        bestArtistScore = artistOverlap.score;
-        bestTitleScore = titleOverlap.score;
-        bestMatchedTokens = {
+      if (combinedScore >= config.probableThreshold) {
+        updateMatch(i, combinedScore, artistOverlap.score, titleOverlap.score, {
           artist: artistOverlap.matched,
-          title: titleOverlap.matched,
-        };
+          title: titleOverlap.matched
+        });
       }
     }
   }
   
-  // Determine status
+  // Convert map to sorted array of matches
+  const allMatches: SingleMatch[] = [];
+  
+  for (const [idx, data] of matchMap.entries()) {
+    allMatches.push({
+      track: library.tracks[idx],
+      score: Math.round(data.score),
+      artistScore: Math.round(data.artistScore),
+      titleScore: Math.round(data.titleScore),
+      matchedTokens: data.matchedTokens,
+      selected: true, // All matches selected by default
+    });
+  }
+  
+  // Sort by score descending
+  allMatches.sort((a, b) => b.score - a.score);
+  
+  // Limit to top 10 matches per track
+  const matches = allMatches.slice(0, 10);
+  
+  // Determine status based on best score
+  const bestScore = matches.length > 0 ? matches[0].score : 0;
+  
   let status: 'sure' | 'probable' | 'missing' = 'missing';
   if (bestScore >= config.sureThreshold) {
     status = 'sure';
@@ -278,19 +287,15 @@ export function findBestMatch(
     status = 'probable';
   }
   
-  // In strict mode, downgrade probables to missing
   if (config.strictMode && status === 'probable') {
     status = 'missing';
   }
   
   return {
     query: entry,
-    match: bestMatch,
-    score: Math.round(bestScore),
+    matches,
+    bestScore,
     status,
-    artistScore: Math.round(bestArtistScore),
-    titleScore: Math.round(bestTitleScore),
-    matchedTokens: bestMatchedTokens,
   };
 }
 
@@ -310,7 +315,7 @@ export function analyzePlaylist(
   const missing: MatchResult[] = [];
   
   for (let i = 0; i < playlist.length; i++) {
-    const result = findBestMatch(playlist[i], library, config);
+    const result = findAllMatches(playlist[i], library, config);
     
     switch (result.status) {
       case 'sure':

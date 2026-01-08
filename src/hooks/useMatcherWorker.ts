@@ -141,7 +141,7 @@ export function useMatcherWorker(): UseMatcherWorkerReturn {
     
     try {
       const { parsePlaylistText } = await import('@/core/parsing');
-      const { findBestMatch } = await import('@/core/matching');
+      const { findAllMatches } = await import('@/core/matching');
       
       const playlist = parsePlaylistText(playlistText);
       
@@ -152,7 +152,7 @@ export function useMatcherWorker(): UseMatcherWorkerReturn {
       
       // Process playlist in chunks
       for (let i = 0; i < playlist.length; i++) {
-        const result = findBestMatch(playlist[i], indexedLibraryRef.current, config);
+        const result = findAllMatches(playlist[i], indexedLibraryRef.current, config);
         
         switch (result.status) {
           case 'sure':
