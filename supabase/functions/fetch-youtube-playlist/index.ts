@@ -81,9 +81,11 @@ serve(async (req) => {
       
       for (const item of data.items) {
         const title = item.snippet?.title;
+        const channelTitle = item.snippet?.videoOwnerChannelTitle || item.snippet?.channelTitle || '';
+        
         if (title && title !== 'Private video' && title !== 'Deleted video') {
-          // Try to parse "Artist - Title" format common in music videos
-          const parsed = parseYouTubeTitle(title);
+          // Try to parse "Artist - Title" format, fallback to channel as artist
+          const parsed = parseYouTubeTitle(title, channelTitle);
           tracks.push(parsed);
         }
       }
@@ -116,14 +118,9 @@ serve(async (req) => {
 
 /**
  * Parse YouTube video title to extract artist and song title
- * Common formats:
- * - "Artist - Song Title"
- * - "Artist - Song Title (Official Video)"
- * - "Song Title | Artist"
- * - "Artist: Song Title"
- * - "Song Title" (no separator - will use full title for matching)
+ * Uses channelTitle as fallback artist when title has no separator
  */
-function parseYouTubeTitle(title: string): YouTubeTrack {
+function parseYouTubeTitle(title: string, channelTitle: string = ''): YouTubeTrack {
   // Remove common suffixes
   let cleaned = title
     .replace(/\s*\(Official\s*(Video|Audio|Music Video|Lyric Video|Visualizer)\)/gi, '')
@@ -158,10 +155,17 @@ function parseYouTubeTitle(title: string): YouTubeTrack {
     }
   }
 
-  // No separator found - leave artist empty, full text as title
-  // The matching algorithm will use token-based search
+  // No separator found - use channel name as artist if available
+  // Clean channel name (remove "VEVO", "Official", "- Topic", etc.)
+  let artist = channelTitle
+    .replace(/VEVO$/i, '')
+    .replace(/\s*-\s*Topic$/i, '')
+    .replace(/\s*Official$/i, '')
+    .replace(/\s*Music$/i, '')
+    .trim();
+  
   return {
-    artist: '',
+    artist: artist,
     title: cleaned,
   };
 }
