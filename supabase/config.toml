@@ -1,0 +1,7 @@
+project_id = "cjyflvekciqxqkolykcn"
+
+[functions.fetch-spotify-playlist]
+verify_jwt = false
+
+[functions.fetch-youtube-playlist]
+verify_jwt = false
