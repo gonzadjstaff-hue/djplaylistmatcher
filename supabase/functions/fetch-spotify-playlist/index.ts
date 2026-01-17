@@ -16,9 +16,9 @@ serve(async (req) => {
   }
 
   try {
-    const { url, clientId, clientSecret } = await req.json();
+    const { url: rawUrl, clientId, clientSecret } = await req.json();
     
-    if (!url) {
+    if (!rawUrl) {
       return new Response(
         JSON.stringify({ error: 'URL is required' }),
         { status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
@@ -32,16 +32,28 @@ serve(async (req) => {
       );
     }
 
-    // Extract playlist ID from Spotify URL
-    const playlistIdMatch = url.match(/playlist[\/:]([a-zA-Z0-9]+)/);
-    if (!playlistIdMatch) {
+    // Extract the actual Spotify URL from text that might contain extra content
+    const spotifyUrlMatch = rawUrl.match(/(https?:\/\/open\.spotify\.com\/playlist\/[a-zA-Z0-9]+)/);
+    const spotifyUriMatch = rawUrl.match(/(spotify:playlist:[a-zA-Z0-9]+)/);
+    
+    let playlistId: string | null = null;
+    
+    if (spotifyUrlMatch) {
+      // Extract ID from URL like https://open.spotify.com/playlist/ABC123
+      const idMatch = spotifyUrlMatch[1].match(/playlist\/([a-zA-Z0-9]+)/);
+      playlistId = idMatch ? idMatch[1] : null;
+    } else if (spotifyUriMatch) {
+      // Extract ID from URI like spotify:playlist:ABC123
+      const idMatch = spotifyUriMatch[1].match(/playlist:([a-zA-Z0-9]+)/);
+      playlistId = idMatch ? idMatch[1] : null;
+    }
+    
+    if (!playlistId) {
       return new Response(
-        JSON.stringify({ error: 'Invalid Spotify playlist URL' }),
+        JSON.stringify({ error: 'Invalid Spotify playlist URL. Make sure it contains a valid Spotify playlist link.' }),
         { status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
       );
     }
-
-    const playlistId = playlistIdMatch[1];
     console.log(`Fetching Spotify playlist: ${playlistId}`);
 
     // Get access token using Client Credentials flow
