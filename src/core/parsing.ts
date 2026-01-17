@@ -4,6 +4,16 @@ import type { LibraryTrack, PlaylistEntry, CSVColumnMapping } from './types';
 import { normalizePlaylistEntry } from './normalize';
 
 /**
+ * Extract filename from a full path (handles both Windows and Unix paths)
+ */
+export function extractFilenameFromPath(path: string): string {
+  if (!path) return '';
+  // Handle both forward and backslashes
+  const parts = path.split(/[/\\]/);
+  return parts[parts.length - 1] || '';
+}
+
+/**
  * Parse a playlist text (one song per line)
  */
 export function parsePlaylistText(text: string): PlaylistEntry[] {
@@ -62,11 +72,19 @@ export function parseCSV(
   
   return dataLines.map(line => {
     const cols = parseCSVLine(line, delimiter);
+    const path = pathIdx >= 0 ? cols[pathIdx]?.trim() : undefined;
+    let filename = filenameIdx >= 0 ? cols[filenameIdx]?.trim() : undefined;
+    
+    // Extract filename from path if not provided separately
+    if (!filename && path) {
+      filename = extractFilenameFromPath(path);
+    }
+    
     return {
       artist: cols[artistIdx]?.trim() || '',
       title: cols[titleIdx]?.trim() || '',
-      path: pathIdx >= 0 ? cols[pathIdx]?.trim() : undefined,
-      filename: filenameIdx >= 0 ? cols[filenameIdx]?.trim() : undefined,
+      path,
+      filename,
     };
   }).filter(t => t.artist && t.title);
 }
@@ -127,12 +145,19 @@ export function parseJSONLibrary(content: string): LibraryTrack[] {
     const artist = t.artist || t.Artist || t.ARTIST || t.artists?.join(', ') || '';
     const title = t.title || t.Title || t.TITLE || t.name || t.Name || t.track || '';
     const path = t.path || t.Path || t.PATH || t.location || t.file || '';
-    const filename = t.filename || t.Filename || t.FILENAME || '';
+    let filename = t.filename || t.Filename || t.FILENAME || '';
+    
+    const pathStr = path ? String(path).trim() : undefined;
+    
+    // Extract filename from path if not provided separately
+    if (!filename && pathStr) {
+      filename = extractFilenameFromPath(pathStr);
+    }
     
     return {
       artist: String(artist).trim(),
       title: String(title).trim(),
-      path: path ? String(path).trim() : undefined,
+      path: pathStr,
       filename: filename ? String(filename).trim() : undefined,
       album: t.album || t.Album,
       genre: t.genre || t.Genre,

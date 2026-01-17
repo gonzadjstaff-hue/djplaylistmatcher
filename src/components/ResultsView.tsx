@@ -116,6 +116,19 @@ interface MatchOptionProps {
 }
 
 function MatchOption({ match, index, onToggle }: MatchOptionProps) {
+  // Get directory path (without filename) for display
+  const getDirectoryPath = (fullPath: string, filename: string) => {
+    if (!fullPath || !filename) return fullPath || '';
+    const idx = fullPath.lastIndexOf(filename);
+    if (idx > 0) {
+      return fullPath.substring(0, idx - 1); // -1 to remove trailing slash
+    }
+    return fullPath;
+  };
+  
+  const filename = match.track.filename || '';
+  const directoryPath = match.track.path ? getDirectoryPath(match.track.path, filename) : '';
+  
   return (
     <div className={cn(
       'flex items-start gap-3 p-3 rounded-lg border transition-colors',
@@ -135,10 +148,20 @@ function MatchOption({ match, index, onToggle }: MatchOptionProps) {
             {match.score}%
           </Badge>
         </div>
+        
+        {/* Filename prominently displayed */}
+        {filename && (
+          <div className="flex items-center gap-2 text-sm">
+            <FileMusic className="h-3.5 w-3.5 text-primary shrink-0" />
+            <span className="font-mono text-foreground break-all">{filename}</span>
+          </div>
+        )}
+        
         <div className="grid grid-cols-2 gap-2 text-xs text-muted-foreground">
           <div>Artista: <span className="text-foreground">{match.artistScore}%</span></div>
           <div>Título: <span className="text-foreground">{match.titleScore}%</span></div>
         </div>
+        
         {match.matchedTokens.artist.length > 0 && (
           <div className="text-xs text-muted-foreground">
             Tokens: <span className="text-foreground">
@@ -146,9 +169,12 @@ function MatchOption({ match, index, onToggle }: MatchOptionProps) {
             </span>
           </div>
         )}
-        {match.track.path && (
-          <div className="text-xs text-muted-foreground truncate">
-            Path: <span className="text-foreground">{match.track.path}</span>
+        
+        {/* Directory path in smaller, collapsible format */}
+        {directoryPath && (
+          <div className="text-xs text-muted-foreground">
+            <span className="select-none">📁 </span>
+            <span className="font-mono text-muted-foreground/70 break-all">{directoryPath}</span>
           </div>
         )}
       </div>
