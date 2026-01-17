@@ -1,5 +1,6 @@
 import { useState, useRef, useCallback } from 'react';
 import type { MatchingConfig, AnalysisResult, CSVColumnMapping, LibraryTrack } from '@/core/types';
+import { convertNumberWords } from '@/core/normalize';
 
 interface UseMatcherWorkerReturn {
   isLoading: boolean;
@@ -90,30 +91,48 @@ export function useMatcherWorker(): UseMatcherWorkerReturn {
         const artistData = normalizedTracks.map((t, index) => ({ artist: t.artist, index }));
         const titleData = normalizedTracks.map((t, index) => ({ title: t.title, index }));
         
-        await new Promise(resolve => setTimeout(resolve, 0));
-        setProgress(90);
+        // Also create numeric variant indexes for matching "ocho cuarenta" with "840"
+        const artistNumericData = normalizedTracks.map((t, index) => ({ 
+          artist: t.artistNumeric || t.artist, 
+          index 
+        }));
+        const titleNumericData = normalizedTracks.map((t, index) => ({ 
+          title: t.titleNumeric || t.title, 
+          index 
+        }));
         
-        const artistFuse = new Fuse(artistData, {
-          keys: ['artist'],
+        await new Promise(resolve => setTimeout(resolve, 0));
+        setProgress(88);
+        
+        const fuseOptions = {
           threshold: 0.4,
           includeScore: true,
           ignoreLocation: true,
-        });
+        };
+        
+        const artistFuse = new Fuse(artistData, { ...fuseOptions, keys: ['artist'] });
         
         await new Promise(resolve => setTimeout(resolve, 0));
-        setProgress(95);
+        setProgress(91);
         
-        const titleFuse = new Fuse(titleData, {
-          keys: ['title'],
-          threshold: 0.4,
-          includeScore: true,
-          ignoreLocation: true,
-        });
+        const titleFuse = new Fuse(titleData, { ...fuseOptions, keys: ['title'] });
+        
+        await new Promise(resolve => setTimeout(resolve, 0));
+        setProgress(94);
+        
+        const artistNumericFuse = new Fuse(artistNumericData, { ...fuseOptions, keys: ['artist'] });
+        
+        await new Promise(resolve => setTimeout(resolve, 0));
+        setProgress(97);
+        
+        const titleNumericFuse = new Fuse(titleNumericData, { ...fuseOptions, keys: ['title'] });
         
         indexedLibraryRef.current = {
           tracks,
           artistFuse,
           titleFuse,
+          artistNumericFuse,
+          titleNumericFuse,
           normalizedTracks,
         };
       } else {
