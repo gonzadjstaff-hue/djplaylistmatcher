@@ -22,8 +22,11 @@ import {
   RefreshCw,
   FileMusic,
   FileText,
-  Clock
+  Clock,
+  Copy,
+  CheckCheck
 } from 'lucide-react';
+import { toast } from 'sonner';
 import type { AnalysisResult, MatchResult, SingleMatch } from '@/core/types';
 import { generateM3U, generateMissingCSV, generateMissingTXT, downloadFile } from '@/core/reporting';
 import { cn } from '@/lib/utils';
@@ -116,6 +119,8 @@ interface MatchOptionProps {
 }
 
 function MatchOption({ match, index, onToggle }: MatchOptionProps) {
+  const [copied, setCopied] = useState(false);
+  
   // Get directory path (without filename) for display
   const getDirectoryPath = (fullPath: string, filename: string) => {
     if (!fullPath || !filename) return fullPath || '';
@@ -128,6 +133,20 @@ function MatchOption({ match, index, onToggle }: MatchOptionProps) {
   
   const filename = match.track.filename || '';
   const directoryPath = match.track.path ? getDirectoryPath(match.track.path, filename) : '';
+  
+  const handleCopyPath = async (e: React.MouseEvent) => {
+    e.stopPropagation();
+    if (!directoryPath) return;
+    
+    try {
+      await navigator.clipboard.writeText(directoryPath);
+      setCopied(true);
+      toast.success('Ruta copiada al portapapeles');
+      setTimeout(() => setCopied(false), 2000);
+    } catch (err) {
+      toast.error('Error al copiar la ruta');
+    }
+  };
   
   return (
     <div className={cn(
@@ -170,11 +189,22 @@ function MatchOption({ match, index, onToggle }: MatchOptionProps) {
           </div>
         )}
         
-        {/* Directory path in smaller, collapsible format */}
+        {/* Directory path with copy button */}
         {directoryPath && (
-          <div className="text-xs text-muted-foreground">
-            <span className="select-none">📁 </span>
-            <span className="font-mono text-muted-foreground/70 break-all">{directoryPath}</span>
+          <div 
+            className="flex items-center gap-2 text-xs text-muted-foreground group cursor-pointer hover:text-foreground transition-colors"
+            onClick={handleCopyPath}
+            title="Click para copiar la ruta"
+          >
+            <span className="select-none">📁</span>
+            <span className="font-mono text-muted-foreground/70 group-hover:text-foreground/70 break-all flex-1">
+              {directoryPath}
+            </span>
+            {copied ? (
+              <CheckCheck className="h-3.5 w-3.5 text-green-500 shrink-0" />
+            ) : (
+              <Copy className="h-3.5 w-3.5 opacity-0 group-hover:opacity-100 transition-opacity shrink-0" />
+            )}
           </div>
         )}
       </div>
