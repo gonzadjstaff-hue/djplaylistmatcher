@@ -1,8 +1,8 @@
 // Intelligent matching algorithm for DJ tracks - Pure TypeScript
 
 import Fuse from 'fuse.js';
-import type { LibraryTrack, PlaylistEntry, MatchResult, MatchingConfig, AnalysisResult, SingleMatch } from './types';
-import { normalizeLibraryTrack, extractTokens } from './normalize';
+import type { LibraryTrack, PlaylistEntry, MatchResult, MatchingConfig, AnalysisResult, SingleMatch, NormalizedTrack } from './types';
+import { normalizeLibraryTrack, extractTokens, convertNumberWords } from './normalize';
 
 const DEFAULT_CONFIG: MatchingConfig = {
   sureThreshold: 85,
@@ -16,7 +16,9 @@ interface IndexedLibrary {
   tracks: LibraryTrack[];
   artistFuse: Fuse<{ artist: string; index: number }>;
   titleFuse: Fuse<{ title: string; index: number }>;
-  normalizedTracks: Array<{ artist: string; title: string; tokens: string[] }>;
+  artistNumericFuse: Fuse<{ artist: string; index: number }>;
+  titleNumericFuse: Fuse<{ title: string; index: number }>;
+  normalizedTracks: NormalizedTrack[];
 }
 
 /**
@@ -28,24 +30,33 @@ export function indexLibrary(tracks: LibraryTrack[]): IndexedLibrary {
   const artistData = normalizedTracks.map((t, index) => ({ artist: t.artist, index }));
   const titleData = normalizedTracks.map((t, index) => ({ title: t.title, index }));
   
-  const artistFuse = new Fuse(artistData, {
-    keys: ['artist'],
-    threshold: 0.4,
-    includeScore: true,
-    ignoreLocation: true,
-  });
+  // Also create numeric variant indexes for matching "ocho cuarenta" with "840"
+  const artistNumericData = normalizedTracks.map((t, index) => ({ 
+    artist: t.artistNumeric || t.artist, 
+    index 
+  }));
+  const titleNumericData = normalizedTracks.map((t, index) => ({ 
+    title: t.titleNumeric || t.title, 
+    index 
+  }));
   
-  const titleFuse = new Fuse(titleData, {
-    keys: ['title'],
+  const fuseOptions = {
     threshold: 0.4,
     includeScore: true,
     ignoreLocation: true,
-  });
+  };
+  
+  const artistFuse = new Fuse(artistData, { ...fuseOptions, keys: ['artist'] });
+  const titleFuse = new Fuse(titleData, { ...fuseOptions, keys: ['title'] });
+  const artistNumericFuse = new Fuse(artistNumericData, { ...fuseOptions, keys: ['artist'] });
+  const titleNumericFuse = new Fuse(titleNumericData, { ...fuseOptions, keys: ['title'] });
   
   return {
     tracks,
     artistFuse,
     titleFuse,
+    artistNumericFuse,
+    titleNumericFuse,
     normalizedTracks,
   };
 }
@@ -174,17 +185,34 @@ export function findAllMatches(
   
   // Strategy 1: Direct artist + title matching using Fuse (only if we have artist)
   if (normalized.artist) {
+    // Search both regular and numeric variants
+    const artistNumeric = convertNumberWords(normalized.artist);
     const artistResults = library.artistFuse.search(normalized.artist, { limit: 20 });
+    const artistNumericResults = artistNumeric !== normalized.artist 
+      ? library.artistNumericFuse.search(artistNumeric, { limit: 20 })
+      : [];
     
-    for (const result of artistResults) {
+    const allArtistResults = [...artistResults, ...artistNumericResults];
+    const seenArtistIdx = new Set<number>();
+    
+    for (const result of allArtistResults) {
       const idx = result.item.index;
+      if (seenArtistIdx.has(idx)) continue;
+      seenArtistIdx.add(idx);
+      
       const normTrack = library.normalizedTracks[idx];
       
       const artistScore = (1 - (result.score || 0)) * 100;
       
       let titleScore = 0;
       if (normalized.title) {
-        titleScore = stringSimilarity(normalized.title, normTrack.title);
+        // Compare both regular and numeric versions, take the best
+        const titleNumeric = convertNumberWords(normalized.title);
+        const regularScore = stringSimilarity(normalized.title, normTrack.title);
+        const numericScore = normTrack.titleNumeric 
+          ? stringSimilarity(titleNumeric, normTrack.titleNumeric)
+          : 0;
+        titleScore = Math.max(regularScore, numericScore);
       }
       
       const combinedScore = artistScore * config.artistWeight + titleScore * config.titleWeight;
@@ -200,17 +228,34 @@ export function findAllMatches(
   
   // Strategy 2: Title-first matching
   if (normalized.title) {
+    // Search both regular and numeric variants
+    const titleNumeric = convertNumberWords(normalized.title);
     const titleResults = library.titleFuse.search(normalized.title, { limit: 20 });
+    const titleNumericResults = titleNumeric !== normalized.title 
+      ? library.titleNumericFuse.search(titleNumeric, { limit: 20 })
+      : [];
     
-    for (const result of titleResults) {
+    const allTitleResults = [...titleResults, ...titleNumericResults];
+    const seenTitleIdx = new Set<number>();
+    
+    for (const result of allTitleResults) {
       const idx = result.item.index;
+      if (seenTitleIdx.has(idx)) continue;
+      seenTitleIdx.add(idx);
+      
       const normTrack = library.normalizedTracks[idx];
       
       const titleScore = (1 - (result.score || 0)) * 100;
       
       let artistScore = 0;
       if (normalized.artist) {
-        artistScore = stringSimilarity(normalized.artist, normTrack.artist);
+        // Compare both regular and numeric versions, take the best
+        const artistNumeric = convertNumberWords(normalized.artist);
+        const regularScore = stringSimilarity(normalized.artist, normTrack.artist);
+        const numericScore = normTrack.artistNumeric 
+          ? stringSimilarity(artistNumeric, normTrack.artistNumeric)
+          : 0;
+        artistScore = Math.max(regularScore, numericScore);
       } else {
         const artistTokens = extractTokens(normTrack.artist);
         const overlap = tokenOverlapScore(normalized.tokens, artistTokens);
