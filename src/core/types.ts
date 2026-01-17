@@ -19,6 +19,8 @@ export interface PlaylistEntry {
 export interface NormalizedTrack {
   artist: string;
   title: string;
+  artistNumeric?: string; // Artist with number words converted to digits
+  titleNumeric?: string;  // Title with number words converted to digits
   tokens: string[];
   raw: string;
 }
