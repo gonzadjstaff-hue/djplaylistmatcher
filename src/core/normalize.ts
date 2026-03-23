@@ -47,7 +47,6 @@ const SPANISH_NUMBERS: Record<string, string> = {
   'mil': '1000',
 };
 
-// English number words for completeness
 const ENGLISH_NUMBERS: Record<string, string> = {
   'zero': '0', 'one': '1', 'two': '2', 'three': '3', 'four': '4',
   'five': '5', 'six': '6', 'seven': '7', 'eight': '8', 'nine': '9',
@@ -58,12 +57,15 @@ const ENGLISH_NUMBERS: Record<string, string> = {
   'hundred': '100', 'thousand': '1000',
 };
 
+// Pre-computed merged map (avoid creating on every call)
+const ALL_NUMBERS: Record<string, string> = { ...SPANISH_NUMBERS, ...ENGLISH_NUMBERS };
+
 /**
  * Convert number words to digits in a string (Spanish and English)
  * Handles compound numbers like "ocho cuarenta" -> "840"
  */
 export function convertNumberWords(str: string): string {
-  const allNumbers = { ...SPANISH_NUMBERS, ...ENGLISH_NUMBERS };
+  const allNumbers = ALL_NUMBERS;
   const words = str.toLowerCase().split(/\s+/);
   const result: string[] = [];
   let numberBuffer: number[] = [];
@@ -173,19 +175,12 @@ export function standardizeFeaturing(str: string): string {
 export function extractTokens(str: string): string[] {
   const cleaned = cleanString(removeAccents(str.toLowerCase()));
   
-  // Also get a version with number words converted to digits
-  const withDigits = convertNumberWords(cleaned);
-  
   const tokens = cleaned.split(/\s+/).filter(t => t.length > 1);
-  const digitTokens = withDigits.split(/\s+/).filter(t => t.length > 1);
-  
-  // Combine both sets of tokens
-  const allTokens = [...new Set([...tokens, ...digitTokens])];
   
   // Filter out common noise words
   const noiseWords = new Set(['the', 'a', 'an', 'of', 'in', 'on', 'at', 'to', 'for', 'and', 'or', 'dj', 'remix', 'edit', 'mix', 'version', 'original', 'extended', 'radio', 'club', 'feat', 'ft', 'by']);
   
-  return allTokens.filter(t => !noiseWords.has(t));
+  return tokens.filter(t => !noiseWords.has(t));
 }
 
 /**
