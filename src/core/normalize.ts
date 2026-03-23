@@ -65,7 +65,7 @@ const ALL_NUMBERS: Record<string, string> = { ...SPANISH_NUMBERS, ...ENGLISH_NUM
  * Handles compound numbers like "ocho cuarenta" -> "840"
  */
 export function convertNumberWords(str: string): string {
-  const allNumbers = { ...SPANISH_NUMBERS, ...ENGLISH_NUMBERS };
+  const allNumbers = ALL_NUMBERS;
   const words = str.toLowerCase().split(/\s+/);
   const result: string[] = [];
   let numberBuffer: number[] = [];
