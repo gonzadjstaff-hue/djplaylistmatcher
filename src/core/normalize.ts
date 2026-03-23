@@ -47,7 +47,6 @@ const SPANISH_NUMBERS: Record<string, string> = {
   'mil': '1000',
 };
 
-// English number words for completeness
 const ENGLISH_NUMBERS: Record<string, string> = {
   'zero': '0', 'one': '1', 'two': '2', 'three': '3', 'four': '4',
   'five': '5', 'six': '6', 'seven': '7', 'eight': '8', 'nine': '9',
@@ -57,6 +56,9 @@ const ENGLISH_NUMBERS: Record<string, string> = {
   'sixty': '60', 'seventy': '70', 'eighty': '80', 'ninety': '90',
   'hundred': '100', 'thousand': '1000',
 };
+
+// Pre-computed merged map (avoid creating on every call)
+const ALL_NUMBERS: Record<string, string> = { ...SPANISH_NUMBERS, ...ENGLISH_NUMBERS };
 
 /**
  * Convert number words to digits in a string (Spanish and English)
