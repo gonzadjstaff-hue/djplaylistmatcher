@@ -175,19 +175,12 @@ export function standardizeFeaturing(str: string): string {
 export function extractTokens(str: string): string[] {
   const cleaned = cleanString(removeAccents(str.toLowerCase()));
   
-  // Also get a version with number words converted to digits
-  const withDigits = convertNumberWords(cleaned);
-  
   const tokens = cleaned.split(/\s+/).filter(t => t.length > 1);
-  const digitTokens = withDigits.split(/\s+/).filter(t => t.length > 1);
-  
-  // Combine both sets of tokens
-  const allTokens = [...new Set([...tokens, ...digitTokens])];
   
   // Filter out common noise words
   const noiseWords = new Set(['the', 'a', 'an', 'of', 'in', 'on', 'at', 'to', 'for', 'and', 'or', 'dj', 'remix', 'edit', 'mix', 'version', 'original', 'extended', 'radio', 'club', 'feat', 'ft', 'by']);
   
-  return allTokens.filter(t => !noiseWords.has(t));
+  return tokens.filter(t => !noiseWords.has(t));
 }
 
 /**
