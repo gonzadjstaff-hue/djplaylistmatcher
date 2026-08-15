@@ -92,11 +92,8 @@ export function PlaylistUrlInput({ onTracksLoaded }: PlaylistUrlInputProps) {
       return;
     }
 
-    if (platform === 'spotify' && !hasSpotifyCredentials) {
-      toast.error('Configura tus credenciales de Spotify primero');
-      setShowSettings(true);
-      return;
-    }
+
+
 
     setIsLoading(true);
     setTrackCount(null);
