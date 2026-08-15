@@ -18,21 +18,54 @@ function extractPlaylistId(rawUrl: string): string | null {
   return null;
 }
 
+// Robust HTML fetch: retries and reads the body as bytes (streaming reads can drop)
+async function fetchHtml(url: string): Promise<string> {
+  let lastError: unknown = null;
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 15000);
+    try {
+      const res = await fetch(url, {
+        signal: controller.signal,
+        headers: {
+          'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/120 Safari/537.36',
+          'Accept': 'text/html,application/xhtml+xml',
+          'Accept-Language': 'en-US,en;q=0.9',
+          'Accept-Encoding': 'identity',
+          'Connection': 'close',
+        },
+      });
+      if (!res.ok) {
+        await res.body?.cancel();
+        throw new Error(`Embed request failed (${res.status})`);
+      }
+      const buf = await res.arrayBuffer();
+      return new TextDecoder().decode(buf);
+    } catch (e) {
+      lastError = e;
+      await new Promise((r) => setTimeout(r, 500 * (attempt + 1)));
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+  throw lastError instanceof Error ? lastError : new Error('Embed request failed');
+}
+
 // Fallback: read tracks from the public embed page (no credentials needed)
 async function fetchFromEmbed(playlistId: string): Promise<SpotifyTrack[]> {
-  const res = await fetch(`https://open.spotify.com/embed/playlist/${playlistId}`, {
-    headers: {
-      'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/120 Safari/537.36',
-      'Accept-Language': 'en-US,en;q=0.9',
-    },
-  });
-  if (!res.ok) throw new Error(`Embed request failed (${res.status})`);
-  const html = await res.text();
-  const match = html.match(/<script id="__NEXT_DATA__" type="application\/json">([\s\S]*?)<\/script>/);
+  const html = await fetchHtml(`https://open.spotify.com/embed/playlist/${playlistId}`);
+  const match =
+    html.match(/<script id="__NEXT_DATA__" type="application\/json">([\s\S]*?)<\/script>/) ||
+    html.match(/<script id="initial-state"[^>]*>([\s\S]*?)<\/script>/);
   if (!match) throw new Error('No se pudo leer la playlist publica de Spotify');
 
-  const data = JSON.parse(match[1]);
-  const entity = data?.props?.pageProps?.state?.data?.entity;
+  let data: any;
+  try {
+    data = JSON.parse(match[1]);
+  } catch {
+    data = JSON.parse(atob(match[1].trim()));
+  }
+  const entity = data?.props?.pageProps?.state?.data?.entity ?? data?.data?.entity;
   const list = entity?.trackList ?? [];
 
   return list
