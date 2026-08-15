@@ -10,6 +10,85 @@ interface SpotifyTrack {
   title: string;
 }
 
+function extractPlaylistId(rawUrl: string): string | null {
+  const urlMatch = rawUrl.match(/open\.spotify\.com\/(?:intl-[a-z]{2}\/)?playlist\/([a-zA-Z0-9]+)/);
+  if (urlMatch) return urlMatch[1];
+  const uriMatch = rawUrl.match(/spotify:playlist:([a-zA-Z0-9]+)/);
+  if (uriMatch) return uriMatch[1];
+  return null;
+}
+
+// Fallback: read tracks from the public embed page (no credentials needed)
+async function fetchFromEmbed(playlistId: string): Promise<SpotifyTrack[]> {
+  const res = await fetch(`https://open.spotify.com/embed/playlist/${playlistId}`, {
+    headers: {
+      'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/120 Safari/537.36',
+      'Accept-Language': 'en-US,en;q=0.9',
+    },
+  });
+  if (!res.ok) throw new Error(`Embed request failed (${res.status})`);
+  const html = await res.text();
+  const match = html.match(/<script id="__NEXT_DATA__" type="application\/json">([\s\S]*?)<\/script>/);
+  if (!match) throw new Error('No se pudo leer la playlist publica de Spotify');
+
+  const data = JSON.parse(match[1]);
+  const entity = data?.props?.pageProps?.state?.data?.entity;
+  const list = entity?.trackList ?? [];
+
+  return list
+    .filter((t: { title?: string }) => !!t?.title)
+    .map((t: { title: string; subtitle?: string }) => ({
+      title: String(t.title).replace(/\u00a0/g, ' ').trim(),
+      artist: String(t.subtitle ?? '').replace(/\u00a0/g, ' ').trim(),
+    }));
+}
+
+async function fetchFromApi(playlistId: string, clientId: string, clientSecret: string): Promise<SpotifyTrack[]> {
+  const tokenResponse = await fetch('https://accounts.spotify.com/api/token', {
+    method: 'POST',
+    headers: {
+      'Authorization': `Basic ${btoa(`${clientId}:${clientSecret}`)}`,
+      'Content-Type': 'application/x-www-form-urlencoded',
+    },
+    body: 'grant_type=client_credentials',
+  });
+
+  if (!tokenResponse.ok) throw new Error('Credenciales de Spotify invalidas');
+
+  const { access_token } = await tokenResponse.json();
+  const tracks: SpotifyTrack[] = [];
+  let nextUrl: string | null = `https://api.spotify.com/v1/playlists/${playlistId}/tracks?limit=100`;
+
+  while (nextUrl) {
+    const tracksResponse: Response = await fetch(nextUrl, {
+      headers: { 'Authorization': `Bearer ${access_token}` },
+    });
+
+    if (!tracksResponse.ok) {
+      throw new Error(`Spotify API ${tracksResponse.status}: ${await tracksResponse.text()}`);
+    }
+
+    const data: {
+      items: Array<{ track: { artists: Array<{ name: string }>; name: string } | null }>;
+      next: string | null;
+    } = await tracksResponse.json();
+
+    for (const item of data.items) {
+      if (item.track && item.track.name) {
+        tracks.push({
+          artist: (item.track.artists ?? []).map((a) => a.name).join(', '),
+          title: item.track.name,
+        });
+      }
+    }
+
+    nextUrl = data.next;
+    if (tracks.length >= 1000) break;
+  }
+
+  return tracks;
+}
+
 serve(async (req) => {
   if (req.method === 'OPTIONS') {
     return new Response(null, { headers: corsHeaders });
@@ -17,7 +96,7 @@ serve(async (req) => {
 
   try {
     const { url: rawUrl, clientId, clientSecret } = await req.json();
-    
+
     if (!rawUrl) {
       return new Response(
         JSON.stringify({ error: 'URL is required' }),
@@ -25,98 +104,38 @@ serve(async (req) => {
       );
     }
 
-    if (!clientId || !clientSecret) {
-      return new Response(
-        JSON.stringify({ error: 'Spotify credentials are required. Please configure your Client ID and Secret.' }),
-        { status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
-      );
-    }
-
-    // Extract the actual Spotify URL from text that might contain extra content
-    const spotifyUrlMatch = rawUrl.match(/(https?:\/\/open\.spotify\.com\/playlist\/[a-zA-Z0-9]+)/);
-    const spotifyUriMatch = rawUrl.match(/(spotify:playlist:[a-zA-Z0-9]+)/);
-    
-    let playlistId: string | null = null;
-    
-    if (spotifyUrlMatch) {
-      // Extract ID from URL like https://open.spotify.com/playlist/ABC123
-      const idMatch = spotifyUrlMatch[1].match(/playlist\/([a-zA-Z0-9]+)/);
-      playlistId = idMatch ? idMatch[1] : null;
-    } else if (spotifyUriMatch) {
-      // Extract ID from URI like spotify:playlist:ABC123
-      const idMatch = spotifyUriMatch[1].match(/playlist:([a-zA-Z0-9]+)/);
-      playlistId = idMatch ? idMatch[1] : null;
-    }
-    
+    const playlistId = extractPlaylistId(rawUrl);
     if (!playlistId) {
       return new Response(
-        JSON.stringify({ error: 'Invalid Spotify playlist URL. Make sure it contains a valid Spotify playlist link.' }),
+        JSON.stringify({ error: 'URL de playlist de Spotify invalida.' }),
         { status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
       );
     }
+
     console.log(`Fetching Spotify playlist: ${playlistId}`);
 
-    // Get access token using Client Credentials flow
-    const tokenResponse = await fetch('https://accounts.spotify.com/api/token', {
-      method: 'POST',
-      headers: {
-        'Authorization': `Basic ${btoa(`${clientId}:${clientSecret}`)}`,
-        'Content-Type': 'application/x-www-form-urlencoded',
-      },
-      body: 'grant_type=client_credentials',
-    });
+    let tracks: SpotifyTrack[] = [];
 
-    if (!tokenResponse.ok) {
-      console.error('Failed to get Spotify token:', await tokenResponse.text());
+    if (clientId && clientSecret) {
+      try {
+        tracks = await fetchFromApi(playlistId, clientId, clientSecret);
+        console.log(`API returned ${tracks.length} tracks`);
+      } catch (e) {
+        console.error('Spotify API failed, falling back to embed:', e instanceof Error ? e.message : String(e));
+      }
+    }
+
+    if (tracks.length === 0) {
+      tracks = await fetchFromEmbed(playlistId);
+      console.log(`Embed returned ${tracks.length} tracks`);
+    }
+
+    if (tracks.length === 0) {
       return new Response(
-        JSON.stringify({ error: 'Failed to authenticate with Spotify' }),
-        { status: 500, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+        JSON.stringify({ error: 'No se encontraron canciones. Verifica que la playlist sea publica.' }),
+        { status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
       );
     }
-
-    const { access_token } = await tokenResponse.json();
-
-    // Fetch playlist tracks (paginated, max 100 per request)
-    const tracks: SpotifyTrack[] = [];
-    let nextUrl: string | null = `https://api.spotify.com/v1/playlists/${playlistId}/tracks?limit=100`;
-
-    while (nextUrl) {
-      const tracksResponse: Response = await fetch(nextUrl, {
-        headers: {
-          'Authorization': `Bearer ${access_token}`,
-        },
-      });
-
-      if (!tracksResponse.ok) {
-        const errorText = await tracksResponse.text();
-        console.error('Failed to fetch playlist:', errorText);
-        return new Response(
-          JSON.stringify({ error: 'Failed to fetch playlist. Make sure it is public.' }),
-          { status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
-        );
-      }
-
-      const data: { items: Array<{ track: { artists: Array<{ name: string }>; name: string } | null }>; next: string | null } = await tracksResponse.json();
-      
-      for (const item of data.items) {
-        if (item.track && item.track.artists && item.track.name) {
-          tracks.push({
-            artist: item.track.artists.map((a) => a.name).join(', '),
-            title: item.track.name,
-          });
-        }
-      }
-
-      nextUrl = data.next;
-      
-      // Safety limit
-      if (tracks.length >= 1000) {
-        console.log('Reached 1000 track limit');
-        break;
-      }
-    }
-
-    console.log(`Fetched ${tracks.length} tracks from Spotify playlist`);
 
     return new Response(
       JSON.stringify({ tracks, source: 'spotify', playlistId }),
@@ -127,7 +146,7 @@ serve(async (req) => {
     console.error('Error in fetch-spotify-playlist:', error);
     const message = error instanceof Error ? error.message : 'Unknown error';
     return new Response(
-      JSON.stringify({ error: message }),
+      JSON.stringify({ error: `No se pudo leer la playlist: ${message}` }),
       { status: 500, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
     );
   }
