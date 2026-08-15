@@ -250,12 +250,12 @@ export function ResultsView({ result, onReset }: ResultsViewProps) {
   
   const exportFile = (content: string, filename: string, mime: string, emptyMsg: string) => {
     if (!content.trim()) {
-      toast({ title: 'Nada para exportar', description: emptyMsg, variant: 'destructive' });
+      toast.error('Nada para exportar', { description: emptyMsg });
       return;
     }
     const ok = downloadFile(content, filename, mime);
     if (ok) {
-      toast({ title: 'Archivo generado', description: filename });
+      toast.success('Archivo generado', { description: filename });
     } else {
       // Fallback: open content in a new tab so it can be saved manually
       const win = window.open('', '_blank');
@@ -263,10 +263,8 @@ export function ResultsView({ result, onReset }: ResultsViewProps) {
         win.document.write(`<pre>${content.replace(/</g, '&lt;')}</pre>`);
         win.document.close();
       }
-      toast({
-        title: 'Descarga bloqueada',
+      toast.error('Descarga bloqueada', {
         description: 'Abrí la app en una pestaña nueva para descargar el archivo.',
-        variant: 'destructive',
       });
     }
   };
