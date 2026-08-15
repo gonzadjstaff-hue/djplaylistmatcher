@@ -248,23 +248,49 @@ export function ResultsView({ result, onReset }: ResultsViewProps) {
     });
   };
   
+  const exportFile = (content: string, filename: string, mime: string, emptyMsg: string) => {
+    if (!content.trim()) {
+      toast({ title: 'Nada para exportar', description: emptyMsg, variant: 'destructive' });
+      return;
+    }
+    const ok = downloadFile(content, filename, mime);
+    if (ok) {
+      toast({ title: 'Archivo generado', description: filename });
+    } else {
+      // Fallback: open content in a new tab so it can be saved manually
+      const win = window.open('', '_blank');
+      if (win) {
+        win.document.write(`<pre>${content.replace(/</g, '&lt;')}</pre>`);
+        win.document.close();
+      }
+      toast({
+        title: 'Descarga bloqueada',
+        description: 'Abrí la app en una pestaña nueva para descargar el archivo.',
+        variant: 'destructive',
+      });
+    }
+  };
+
   const handleExportM3U = () => {
     const tracks = includeProbable 
       ? [...results.sure, ...results.probable]
       : results.sure;
-    const content = generateM3U(tracks);
-    downloadFile(content, 'playlist.m3u', 'audio/x-mpegurl');
+    exportFile(
+      generateM3U(tracks),
+      'playlist.m3u',
+      'audio/x-mpegurl',
+      'No hay tracks seleccionados con ruta de archivo (campo "path") en tu biblioteca.'
+    );
   };
   
   const handleExportMissingCSV = () => {
-    const content = generateMissingCSV(results.missing);
-    downloadFile(content, 'missing.csv', 'text/csv');
+    exportFile(generateMissingCSV(results.missing), 'missing.csv', 'text/csv', 'No hay tracks faltantes.');
   };
   
   const handleExportMissingTXT = () => {
-    const content = generateMissingTXT(results.missing);
-    downloadFile(content, 'missing.txt', 'text/plain');
+    exportFile(generateMissingTXT(results.missing), 'missing.txt', 'text/plain', 'No hay tracks faltantes.');
   };
+
   
   // Count total selected matches
   const countSelected = (matchResults: MatchResult[]) => {
