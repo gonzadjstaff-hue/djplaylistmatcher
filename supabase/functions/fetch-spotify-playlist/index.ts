@@ -1,14 +1,13 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
+import { corsHeaders } from 'npm:@supabase/supabase-js@2/cors';
+import { z } from 'npm:zod@3';
+import { collectApiTracks, importWarning, type SpotifyTrack } from './tracks.ts';
 
-const corsHeaders = {
-  'Access-Control-Allow-Origin': '*',
-  'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
-};
-
-interface SpotifyTrack {
-  artist: string;
-  title: string;
-}
+const requestSchema = z.object({
+  url: z.string().trim().min(1).max(2048),
+  clientId: z.string().max(256).optional(),
+  clientSecret: z.string().max(256).optional(),
+});
 
 function extractPlaylistId(rawUrl: string): string | null {
   const urlMatch = rawUrl.match(/open\.spotify\.com\/(?:intl-[a-z]{2}\/)?playlist\/([a-zA-Z0-9]+)/);
@@ -76,7 +75,7 @@ async function fetchFromEmbed(playlistId: string): Promise<SpotifyTrack[]> {
     }));
 }
 
-async function fetchFromApi(playlistId: string, clientId: string, clientSecret: string): Promise<SpotifyTrack[]> {
+async function fetchFromApi(playlistId: string, clientId: string, clientSecret: string) {
   const tokenResponse = await fetch('https://accounts.spotify.com/api/token', {
     method: 'POST',
     headers: {
@@ -89,37 +88,23 @@ async function fetchFromApi(playlistId: string, clientId: string, clientSecret: 
   if (!tokenResponse.ok) throw new Error('Credenciales de Spotify invalidas');
 
   const { access_token } = await tokenResponse.json();
-  const tracks: SpotifyTrack[] = [];
-  let nextUrl: string | null = `https://api.spotify.com/v1/playlists/${playlistId}/tracks?limit=100`;
-
-  while (nextUrl) {
+  return await collectApiTracks(`https://api.spotify.com/v1/playlists/${playlistId}/tracks?limit=100`, async nextUrl => {
     const tracksResponse: Response = await fetch(nextUrl, {
       headers: { 'Authorization': `Bearer ${access_token}` },
     });
 
     if (!tracksResponse.ok) {
-      throw new Error(`Spotify API ${tracksResponse.status}: ${await tracksResponse.text()}`);
+      await tracksResponse.body?.cancel();
+      throw new Error(`Spotify API ${tracksResponse.status}`);
     }
 
     const data: {
       items: Array<{ track: { artists: Array<{ name: string }>; name: string } | null }>;
       next: string | null;
+      total: number;
     } = await tracksResponse.json();
-
-    for (const item of data.items) {
-      if (item.track && item.track.name) {
-        tracks.push({
-          artist: (item.track.artists ?? []).map((a) => a.name).join(', '),
-          title: item.track.name,
-        });
-      }
-    }
-
-    nextUrl = data.next;
-    if (tracks.length >= 1000) break;
-  }
-
-  return tracks;
+    return data;
+  });
 }
 
 serve(async (req) => {
@@ -128,14 +113,14 @@ serve(async (req) => {
   }
 
   try {
-    const { url: rawUrl, clientId, clientSecret } = await req.json();
-
-    if (!rawUrl) {
+    const parsed = requestSchema.safeParse(await req.json());
+    if (!parsed.success) {
       return new Response(
-        JSON.stringify({ error: 'URL is required' }),
+        JSON.stringify({ error: 'Datos de importación inválidos', fields: parsed.error.flatten().fieldErrors }),
         { status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
       );
     }
+    const { url: rawUrl, clientId, clientSecret } = parsed.data;
 
     const playlistId = extractPlaylistId(rawUrl);
     if (!playlistId) {
@@ -148,10 +133,15 @@ serve(async (req) => {
     console.log(`Fetching Spotify playlist: ${playlistId}`);
 
     let tracks: SpotifyTrack[] = [];
+    let method: 'api' | 'embed' = 'embed';
+    let total: number | null = null;
 
     if (clientId && clientSecret) {
       try {
-        tracks = await fetchFromApi(playlistId, clientId, clientSecret);
+        const result = await fetchFromApi(playlistId, clientId, clientSecret);
+        tracks = result.tracks;
+        total = result.total;
+        method = 'api';
         console.log(`API returned ${tracks.length} tracks`);
       } catch (e) {
         console.error('Spotify API failed, falling back to embed:', e instanceof Error ? e.message : String(e));
@@ -159,6 +149,8 @@ serve(async (req) => {
     }
 
     if (tracks.length === 0) {
+      method = 'embed';
+      total = null;
       tracks = await fetchFromEmbed(playlistId);
       console.log(`Embed returned ${tracks.length} tracks`);
     }
@@ -171,7 +163,7 @@ serve(async (req) => {
     }
 
     return new Response(
-      JSON.stringify({ tracks, source: 'spotify', playlistId }),
+      JSON.stringify({ tracks, source: 'spotify', playlistId, method, total, warning: importWarning(method, tracks.length, total) }),
       { headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
     );
 

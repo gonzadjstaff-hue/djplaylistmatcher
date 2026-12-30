@@ -4,7 +4,7 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
-import { Link2, Music, Loader2, CheckCircle2, Settings, ChevronDown, ExternalLink } from 'lucide-react';
+import { Link2, Music, Loader2, CheckCircle2, Settings, ChevronDown, ExternalLink, AlertTriangle } from 'lucide-react';
 import { supabase } from '@/integrations/supabase/client';
 import { toast } from 'sonner';
 
@@ -26,6 +26,7 @@ export function PlaylistUrlInput({ onTracksLoaded }: PlaylistUrlInputProps) {
   const [isLoading, setIsLoading] = useState(false);
   const [detectedPlatform, setDetectedPlatform] = useState<Platform>(null);
   const [trackCount, setTrackCount] = useState<number | null>(null);
+  const [importWarning, setImportWarning] = useState<string | null>(null);
   const [showSettings, setShowSettings] = useState(false);
   const [spotifyCredentials, setSpotifyCredentials] = useState<SpotifyCredentials>({
     clientId: '',
@@ -78,6 +79,7 @@ export function PlaylistUrlInput({ onTracksLoaded }: PlaylistUrlInputProps) {
     setUrl(value);
     setDetectedPlatform(detectPlatform(value));
     setTrackCount(null);
+    setImportWarning(null);
   };
 
   const fetchPlaylist = async () => {
@@ -97,6 +99,7 @@ export function PlaylistUrlInput({ onTracksLoaded }: PlaylistUrlInputProps) {
 
     setIsLoading(true);
     setTrackCount(null);
+    setImportWarning(null);
 
     try {
       const functionName = platform === 'spotify' 
@@ -133,8 +136,13 @@ export function PlaylistUrlInput({ onTracksLoaded }: PlaylistUrlInputProps) {
 
       const playlistText = textLines.join('\n');
       setTrackCount(data.tracks.length);
+      setImportWarning(data.warning || null);
       
-      toast.success(`${data.tracks.length} canciones importadas de ${platform === 'spotify' ? 'Spotify' : 'YouTube'}`);
+      if (data.warning) {
+        toast.warning(`${data.tracks.length} canciones importadas; revisá el aviso de posibles faltantes.`);
+      } else {
+        toast.success(`${data.tracks.length} canciones importadas de ${platform === 'spotify' ? 'Spotify' : 'YouTube'}`);
+      }
       onTracksLoaded(playlistText, platform);
 
     } catch (error) {
@@ -206,7 +214,7 @@ export function PlaylistUrlInput({ onTracksLoaded }: PlaylistUrlInputProps) {
                 </a>
               </div>
               <p className="text-xs text-muted-foreground">
-                Crea una app gratis en Spotify Developer para obtener tu Client ID y Secret.
+                Opcional para playlists públicas. Se intentará la API con tus credenciales; si Spotify rechaza el acceso, se usará la vista pública, que puede devolver solo 100 canciones.
               </p>
               <div className="grid gap-2 sm:grid-cols-2">
                 <Input
@@ -240,6 +248,7 @@ export function PlaylistUrlInput({ onTracksLoaded }: PlaylistUrlInputProps) {
         <div className="flex gap-2">
           <div className="relative flex-1">
             <Input
+              aria-label="URL de playlist"
               placeholder="https://open.spotify.com/playlist/... o youtube.com/playlist?list=..."
               value={url}
               onChange={(e) => handleUrlChange(e.target.value)}
@@ -275,9 +284,19 @@ export function PlaylistUrlInput({ onTracksLoaded }: PlaylistUrlInputProps) {
         </div>
 
         {trackCount !== null && (
-          <div className="flex items-center gap-2 text-sm text-green-600 dark:text-green-400">
+          <div className={`flex items-center gap-2 text-sm ${importWarning ? 'text-muted-foreground' : 'text-green-600 dark:text-green-400'}`}>
             <CheckCircle2 className="h-4 w-4" />
             {trackCount} canciones cargadas
+          </div>
+        )}
+
+        {importWarning && (
+          <div role="alert" className="flex items-start gap-2 rounded-lg border border-primary/30 bg-primary/5 p-3 text-sm">
+            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-primary" />
+            <div className="space-y-1">
+              <p className="font-medium">Importación posiblemente incompleta</p>
+              <p className="text-muted-foreground">{importWarning}</p>
+            </div>
           </div>
         )}
 
@@ -287,7 +306,7 @@ export function PlaylistUrlInput({ onTracksLoaded }: PlaylistUrlInputProps) {
             {hasSpotifyCredentials ? (
               <Badge variant="outline" className="text-[10px] px-1 py-0">✓</Badge>
             ) : (
-              <Badge variant="outline" className="text-[10px] px-1 py-0">requiere config</Badge>
+              <Badge variant="outline" className="text-[10px] px-1 py-0">config opcional</Badge>
             )}
           </span>
           <span className="flex items-center gap-1">
